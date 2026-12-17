@@ -1,0 +1,13 @@
+# seated, brakes pulled: hands down by the hips
+root 0 0 0.9
+LeftArm side 28
+RightArm side 28
+LeftArm fwd 8
+RightArm fwd 8
+LeftForeArm fwd 70
+RightForeArm fwd 70
+LeftLeg fwd 72
+RightLeg fwd 72
+LeftShin fwd -68
+RightShin fwd -68
+Spine1 fwd 2

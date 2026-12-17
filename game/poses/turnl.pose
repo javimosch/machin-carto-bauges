@@ -1,0 +1,16 @@
+# turning left: the box with the right arm high and the left low
+root 0 0 0.9
+LeftArm side 90
+RightArm side 90
+LeftForeArm side 40
+RightForeArm side 95
+LeftArm fwd 22
+RightArm fwd -28
+LeftLeg side 14
+RightLeg side 14
+LeftLeg fwd -16
+LeftShin fwd -40
+RightShin fwd -40
+Chest fwd -8
+Chest side 10
+Head fwd -18

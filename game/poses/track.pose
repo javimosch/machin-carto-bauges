@@ -1,0 +1,10 @@
+# tracking: arms swept back along the sides, legs straight
+root 0 0 0.9
+LeftArm side 22
+RightArm side 22
+LeftArm fwd -18
+RightArm fwd -18
+LeftLeg side 7
+RightLeg side 7
+Chest fwd 8
+Head fwd -20

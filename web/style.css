@@ -1,0 +1,100 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; background: #101418; color: #e8ecef; font: 13px/1.4 system-ui, sans-serif; }
+#map { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#map:active { cursor: grabbing; }
+#panel, #time, #readout, #compass, #toggle { position: fixed; background: rgba(16,20,24,.82); border: 1px solid #ffffff1c; border-radius: 10px; backdrop-filter: blur(6px); }
+#panel { top: 12px; left: 12px; width: 250px; max-height: calc(100% - 140px); overflow: auto; padding: 14px; }
+h1 { font-size: 18px; } .sub { color: #9aa6b0; }
+h2 { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #9aa6b0; margin: 14px 0 6px; }
+.seg { display: flex; flex-wrap: wrap; gap: 4px; } .seg[hidden] { display: none; } #colour { margin-top: 5px; }
+button { background: #ffffff10; color: inherit; border: 1px solid #ffffff1c; border-radius: 6px; padding: 4px 9px; font: inherit; cursor: pointer; }
+button.on { background: #e9a23b; border-color: #e9a23b; color: #14181c; }
+#panel > label { display: block; margin: 3px 0; cursor: pointer; }
+#legend { margin-top: 6px; color: #c3ccd3; }
+#legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin: 0 4px 0 0; vertical-align: -1px; }
+#legend span { display: inline-block; margin-right: 8px; white-space: nowrap; }
+.key { display: inline-block; width: 12px; height: 3px; vertical-align: 3px; margin: 0 3px 0 5px; } .key.marked { background: #e8463a; } .key.path { background: #ffe08a; }
+li.on { background: #2fd4ff33; } li span { margin-right: 8px; }
+#detail { position: fixed; right: 64px; top: 20px; font-size: 11px; color: #e8ecef; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+details { margin-top: 14px; } summary { cursor: pointer; } ul { list-style: none; margin-top: 4px; }
+li { cursor: pointer; padding: 2px 4px; border-radius: 4px; display: flex; justify-content: space-between; } li:hover { background: #ffffff14; } li small { color: #9aa6b0; }
+#time { right: 12px; top: 64px; width: 236px; display: grid; gap: 6px; padding: 9px 11px; }
+#time .row { display: flex; gap: 4px; align-items: center; justify-content: space-between; }
+#time .presets button { flex: 1; padding: 3px 2px; font-size: 11px; }
+#time label { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+#time input[type=range] { width: 150px; } #when { font-variant-numeric: tabular-nums; font-weight: 600; }
+#time select { background: #ffffff10; color: inherit; border: 1px solid #ffffff1c; border-radius: 6px; padding: 3px 5px; font: inherit; }
+#lapse { min-width: 34px; }
+body.game #time { top: 12px; }
+#readout { right: 12px; bottom: 34px; padding: 7px 11px; min-width: 150px; font-variant-numeric: tabular-nums; }
+#readout:empty { display: none; }
+#compass { right: 12px; top: 12px; width: 44px; height: 44px; border-radius: 50%; display: grid; place-content: center; text-align: center; font-size: 11px; line-height: 1; cursor: pointer; }
+#compass span { color: #e9a23b; font-size: 14px; }
+#toggle { display: none; top: 12px; left: 12px; width: 38px; height: 38px; }
+#labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#labels div { position: absolute; transform: translate(-50%, -100%); text-align: center; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 6px #000; }
+#labels div::after { content: ''; display: block; width: 1px; height: 8px; background: #ffffffaa; margin: 1px auto 0; }
+#labels .town, #labels .village { font-weight: 600; font-size: 13px; }
+#labels .peak { color: #ffe2b0; } #labels .hut { color: #a8e6a1; } #labels .saddle, #labels .hamlet { color: #cfd8de; font-size: 11px; }
+#labels small { display: block; font-size: 10px; opacity: .8; }
+#credits { position: fixed; bottom: 4px; left: 0; right: 0; text-align: center; font-size: 10px; color: #c3ccd3; text-shadow: 0 0 3px #000; pointer-events: none; }
+#loading { position: fixed; inset: 0; display: grid; place-content: center; background: #101418; font-size: 15px; }
+@media (max-width: 760px) {
+  #toggle { display: block; } #panel { top: 58px; display: none; } #panel.open { display: block; }
+  #time { width: 200px; } #time input[type=range] { width: 112px; } #readout { top: 64px; bottom: auto; }
+}
+
+#here { width: 100%; margin-top: 12px; padding: 7px; font-weight: 600; } #here + #jump { margin-top: 6px; } body.placing #map { cursor: crosshair; }
+#jump { width: 100%; margin-top: 12px; padding: 7px; background: #e9a23b; color: #14181c; border-color: #e9a23b; font-weight: 600; }
+body.game #panel, body.game #toggle, body.game #readout, body.game #compass, body.game #detail { display: none; }
+#gauges { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; padding: 8px 16px; background: rgba(16,20,24,.8); border-radius: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#gauges b { font-size: 16px; } #gauges i { display: inline-block; font-style: normal; color: #e9a23b; }
+#tips { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); padding: 7px 14px; background: rgba(16,20,24,.75); border-radius: 8px; text-align: center; width: max-content; max-width: calc(100% - 24px); }
+#tips em { display: block; font-style: normal; font-weight: 700; font-size: 20px; color: #ff6a4d; }
+#result { position: fixed; bottom: 30px; left: 12px; padding: 7px 11px; background: rgba(16,20,24,.82); border-radius: 9px; font-size: 12px; line-height: 1.35; max-width: 230px; transition: opacity .6s; }
+#result.away { opacity: 0; pointer-events: none; }
+#result h2 { font-size: 13px; text-transform: none; letter-spacing: 0; color: #fff; margin: 0 0 3px; } #result p { margin: 0; } #result .pts { font-size: 17px; color: #e9a23b; margin: 2px 0; }
+
+#toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); padding: 8px 14px; background: rgba(16,20,24,.92); border: 1px solid #ffffff22; border-radius: 9px; z-index: 5; max-width: calc(100% - 24px); }
+#qnote { margin-top: 6px; font-size: 11px; }
+
+/* touch controls */
+#touch { display: none; }
+body.touch.game #touch { display: block; }
+#touch, #touch * { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#stick { position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(54px, calc(env(safe-area-inset-bottom) + 30px)); width: 132px; height: 132px; border-radius: 50%; background: rgba(16,20,24,.45); border: 2px solid #ffffff44; }
+#stick i { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: #ffffffaa; box-shadow: 0 0 0 2px #0004; }
+#acts { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(54px, calc(env(safe-area-inset-bottom) + 30px)); display: grid; grid-template-columns: repeat(2, auto); gap: 8px; justify-items: stretch; }
+#acts button { min-width: 84px; min-height: 46px; padding: 6px 10px; font-size: 14px; font-weight: 600; background: rgba(16,20,24,.72); border: 2px solid #ffffff44; border-radius: 24px; }
+#acts button.on { background: #e9a23b; color: #14181c; border-color: #e9a23b; }
+#quit, #mute, #clock { position: fixed; top: 12px; width: 44px; height: 44px; border-radius: 50%; padding: 0; font-size: 18px; background: rgba(16,20,24,.72); }
+#quit { left: max(12px, env(safe-area-inset-left)); } #mute { left: calc(max(12px, env(safe-area-inset-left)) + 54px); } #clock { left: calc(max(12px, env(safe-area-inset-left)) + 108px); }
+body.touch.game #time { display: none; top: 64px; right: 12px; } body.touch.game #time.open { display: grid; }
+body.touch #tips { bottom: 8px; font-size: 11px; max-width: calc(100% - 330px); }
+
+/* compact layout: touch screens, narrow windows and landscape phones (class set in app.js) */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+#tclock { display: none; position: fixed; top: 12px; left: 58px; width: 38px; height: 38px; padding: 0; background: rgba(16,20,24,.82); border: 1px solid #ffffff1c; border-radius: 10px; }
+body.compact #toggle { display: block; left: max(12px, env(safe-area-inset-left)); }
+body.compact:not(.game) #tclock { display: block; left: calc(max(12px, env(safe-area-inset-left)) + 46px); }
+body.compact #panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 64vh; border-radius: 14px 14px 0 0; display: none; padding: 14px 16px max(14px, env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+body.compact #panel.open { display: block; }
+body.compact #time { display: none; top: 58px; right: max(12px, env(safe-area-inset-right)); width: 236px; }
+body.compact #time.open { display: grid; }
+body.compact #readout { top: auto; bottom: 34px; left: max(12px, env(safe-area-inset-left)); right: auto; font-size: 11px; min-width: 0; }
+body.compact button { min-height: 38px; }
+body.compact #time .presets button { min-height: 34px; }
+body.compact.game #gauges { top: 6px; font-size: 11px; gap: 8px; padding: 4px 10px; flex-wrap: nowrap; max-width: calc(100% - 250px); overflow: hidden; }
+body.compact.game #gauges b { font-size: 13px; }
+body.compact.game #gauges span:nth-child(5) { display: none; }
+body.compact #compass { right: max(12px, env(safe-area-inset-right)); }
+body.compact #credits { font-size: 9px; }
+
+/* time panel opens as an overlay above the touch controls */
+#touch { z-index: 5; }
+body.compact #time { z-index: 20; background: rgba(16,20,24,.96); box-shadow: 0 8px 30px #000a; }
+body.compact.game #time.open { max-height: calc(100vh - 76px); overflow: auto; }
+body.touch:not(.has-music) #mute { display: none; }
+body.touch #tips { transition: opacity .6s; } body.touch #tips.gone { opacity: 0; }
+@media (orientation: portrait) { body.touch #tips { max-width: calc(100% - 24px); bottom: 170px; font-size: 12px; } body.touch #tips em { font-size: 15px; } }
+@media (orientation: portrait) { body.compact.game #gauges { top: 60px; max-width: calc(100% - 16px); font-size: 10px; gap: 6px; } body.compact.game #gauges span:nth-child(4) { display: none; } }

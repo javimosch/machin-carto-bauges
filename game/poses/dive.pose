@@ -1,0 +1,7 @@
+# head down: arms tight, legs straight
+root 0 0 0.9
+LeftArm side 12
+RightArm side 12
+LeftLeg side 3
+RightLeg side 3
+Head fwd -8

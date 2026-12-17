@@ -1,0 +1,568 @@
+// The geography and maths of the map. World metres: x east, y up, z south; the grid is centred on 0,0.
+// Buffers are raw memory (alloc): the host writes into them and reads them without copies.
+var nx = 0
+var ny = 0
+var step = 20.0
+var heights = 0     // i16, decimetres, row 0 = north
+var verts = 0       // f32 x 6 per grid point: position, normal
+var tris = 0        // u32 indices
+var lit = 0         // u8 per shadow cell: 255 in the sun
+var sunx = 0.0
+var suny = 1.0
+var sunz = 0.0
+var eyex = 0.0
+var eyey = 0.0
+var eyez = 0.0
+var mat = 0         // f32 x 16, column major
+var rx = 0.0
+var ry = 0.0
+var rz = 0.0
+var ux = 0.0
+var uy = 0.0
+var uz = 0.0
+var fx = 0.0
+var fy = 0.0
+var fz = 0.0
+var thalf = 0.414213562
+var aspect = 1.6
+var hitx = 0.0
+var hitz = 0.0
+// 5 m tiles: each covers TILE x TILE cells of the 20 m grid
+var tiles = 0       // per tile, the pointer to its i16 samples (decimetres), or 0 when not loaded
+var fverts = 0      // one scratch vertex buffer: a tile is uploaded as soon as it is meshed
+
+export func terrain(cols, rows, cell) (p) {
+	nx = cols
+	ny = rows
+	step = float(cell)
+	heights = alloc(nx * ny * 2)
+	mat = alloc(64)
+	tiles = alloc(chunk_cols() * chunk_rows() * 8)
+	p = heights
+}
+
+func sample(i, j) (h) { h = float(peek_i16(heights, (j * nx + i) * 2)) * 0.1 }
+
+func clampi(v, lo, hi) (r) {
+	r = v
+	if r < lo { r = lo }
+	if r > hi { r = hi }
+}
+
+func inside(x, z) (b) {
+	b = x >= 0.0 - half_w() && x <= half_w() && z >= 0.0 - half_d() && z <= half_d()
+}
+
+func half_w() (w) { w = float(nx - 1) * step * 0.5 }
+
+func half_d() (d) { d = float(ny - 1) * step * 0.5 }
+
+// Ground height at any point, as drawn: from the 5 m tile where one is loaded, else from the 20 m grid.
+export func ground(x, z) (h) {
+	px := (x + 0.0 + half_w()) / 5.0
+	pz := (z + 0.0 + half_d()) / 5.0
+	if px >= 0.0 && pz >= 0.0 {
+		ci := int(px) / 256
+		cj := int(pz) / 256
+		if ci < chunk_cols() && cj < chunk_rows() {
+			t := peek_i64(tiles, (cj * chunk_cols() + ci) * 8)
+			if t != 0 {
+				a := px - float(ci * 256)
+				b := pz - float(cj * 256)
+				i := clampi(int(a), 0, 255)
+				j := clampi(int(b), 0, 255)
+				a = a - float(i)
+				b = b - float(j)
+				top := fsample(t, i, j) * (1.0 - a) + fsample(t, i + 1, j) * a
+				bottom := fsample(t, i, j + 1) * (1.0 - a) + fsample(t, i + 1, j + 1) * a
+				return top * (1.0 - b) + bottom * b
+			}
+		}
+	}
+	h = coarse(x + 0.0, z + 0.0)
+}
+
+func fsample(t, i, j) (h) { h = float(peek_i16(t, (j * 257 + i) * 2)) * 0.1 }
+
+// The 20 m ground, bilinear; the edge value outside. Cast shadows and far views use it.
+func coarse(x, z) (h) {
+	gx := (x + 0.0 + half_w()) / step
+	gz := (z + 0.0 + half_d()) / step
+	i := clampi(int(gx), 0, nx - 2)
+	j := clampi(int(gz), 0, ny - 2)
+	a := gx - float(i)
+	b := gz - float(j)
+	if a < 0.0 { a = 0.0 }
+	if a > 1.0 { a = 1.0 }
+	if b < 0.0 { b = 0.0 }
+	if b > 1.0 { b = 1.0 }
+	top := sample(i, j) * (1.0 - a) + sample(i + 1, j) * a
+	bottom := sample(i, j + 1) * (1.0 - a) + sample(i + 1, j + 1) * a
+	h = top * (1.0 - b) + bottom * b
+}
+
+export func mesh() (p) {
+	verts = alloc(nx * ny * 24)
+	j := 0
+	while j < ny {
+		i := 0
+		while i < nx {
+			l := clampi(i - 1, 0, nx - 1)
+			r := clampi(i + 1, 0, nx - 1)
+			n := clampi(j - 1, 0, ny - 1)
+			s := clampi(j + 1, 0, ny - 1)
+			dx := (sample(r, j) - sample(l, j)) / (float(r - l) * step)
+			dz := (sample(i, s) - sample(i, n)) / (float(s - n) * step)
+			len := sqrt(dx * dx + 1.0 + dz * dz)
+			o := (j * nx + i) * 24
+			poke_f32(verts, o, float(i) * step - half_w())
+			poke_f32(verts, o + 4, sample(i, j))
+			poke_f32(verts, o + 8, float(j) * step - half_d())
+			poke_f32(verts, o + 12, 0.0 - dx / len)
+			poke_f32(verts, o + 16, 1.0 / len)
+			poke_f32(verts, o + 20, 0.0 - dz / len)
+			i = i + 1
+		}
+		j = j + 1
+	}
+	p = verts
+}
+
+export func chunk_cols() (n) { n = (nx - 2) / 64 + 1 }
+export func chunk_rows() (n) { n = (ny - 2) / 64 + 1 }
+
+// Indices of the 20 m mesh, tile after tile; chunk_start(c) .. chunk_start(c + 1) are tile c's.
+var starts = 0
+
+export func indices() (p) {
+	tris = alloc((nx - 1) * (ny - 1) * 24)
+	starts = alloc((chunk_cols() * chunk_rows() + 1) * 8)
+	o := 0
+	c := 0
+	while c < chunk_cols() * chunk_rows() {
+		poke_i64(starts, c * 8, o / 4)
+		i0 := (c % chunk_cols()) * 64
+		j0 := (c / chunk_cols()) * 64
+		j := j0
+		while j < j0 + 64 && j < ny - 1 {
+			i := i0
+			while i < i0 + 64 && i < nx - 1 {
+				o = quad(tris, o, j * nx + i, nx)
+				i = i + 1
+			}
+			j = j + 1
+		}
+		c = c + 1
+	}
+	poke_i64(starts, c * 8, o / 4)
+	p = tris
+}
+
+export func chunk_start(c) (n) { n = peek_i64(starts, (c + 0) * 8) }
+
+func quad(buf, o, a, row) (end) {
+	poke_u32(buf, o, a)
+	poke_u32(buf, o + 4, a + row)
+	poke_u32(buf, o + 8, a + 1)
+	poke_u32(buf, o + 12, a + 1)
+	poke_u32(buf, o + 16, a + row)
+	poke_u32(buf, o + 20, a + row + 1)
+	end = o + 24
+}
+
+// Every fine tile has the same triangles.
+export func fine_indices() (p) {
+	p = alloc(256 * 256 * 24)
+	o := 0
+	j := 0
+	while j < 256 {
+		i := 0
+		while i < 256 {
+			o = quad(p, o, j * 257 + i, 257)
+			i = i + 1
+		}
+		j = j + 1
+	}
+}
+
+// Take a tile's delta-coded samples (i16), decode them in place and use them from now on.
+export func fine_load(c, t) {
+	k := 0
+	while k < 257 * 257 {
+		base := 0
+		if k % 257 != 0 { base = peek_i16(t, (k - 1) * 2) } else { if k > 0 { base = peek_i16(t, (k - 257) * 2) } }
+		poke_i16(t, k * 2, peek_i16(t, k * 2) + base)
+		k = k + 1
+	}
+	// the border takes the 20 m mesh's own straight edges: no crack against a coarse neighbour
+	gi := (c % chunk_cols()) * 64
+	gj := (c / chunk_cols()) * 64
+	k = 0
+	while k < 257 {
+		snap(t, k, 0, gi, gj)
+		snap(t, k, 256, gi, gj)
+		snap(t, 0, k, gi, gj)
+		snap(t, 256, k, gi, gj)
+		k = k + 1
+	}
+	poke_i64(tiles, c * 8, t)
+}
+
+func snap(t, i, j, gi, gj) {
+	a := gi + i / 4
+	b := gj + j / 4
+	fa := float(i % 4) / 4.0
+	fb := float(j % 4) / 4.0
+	h := sample(a, b)
+	if i % 4 != 0 { h = h * (1.0 - fa) + sample(a + 1, b) * fa }
+	if j % 4 != 0 { h = h * (1.0 - fb) + sample(a, b + 1) * fb }
+	poke_i16(t, (j * 257 + i) * 2, int(h * 10.0 + 0.5))
+}
+
+export func fine_unload(c) {
+	t := peek_i64(tiles, c * 8)
+	if t != 0 {
+		poke_i64(tiles, c * 8, 0)
+		free(t)
+	}
+}
+
+// Vertices (position, normal) of a loaded tile, in a buffer reused by the next call.
+export func fine_mesh(c) (p) {
+	if fverts == 0 { fverts = alloc(257 * 257 * 24) }
+	t := peek_i64(tiles, c * 8)
+	x0 := float((c % chunk_cols()) * 256) * 5.0 - half_w()
+	z0 := float((c / chunk_cols()) * 256) * 5.0 - half_d()
+	j := 0
+	while j < 257 {
+		i := 0
+		while i < 257 {
+			l := clampi(i - 1, 0, 256)
+			r := clampi(i + 1, 0, 256)
+			n := clampi(j - 1, 0, 256)
+			s := clampi(j + 1, 0, 256)
+			dx := (fsample(t, r, j) - fsample(t, l, j)) / (float(r - l) * 5.0)
+			dz := (fsample(t, i, s) - fsample(t, i, n)) / (float(s - n) * 5.0)
+			len := sqrt(dx * dx + 1.0 + dz * dz)
+			o := (j * 257 + i) * 24
+			poke_f32(fverts, o, x0 + float(i) * 5.0)
+			poke_f32(fverts, o + 4, fsample(t, i, j))
+			poke_f32(fverts, o + 8, z0 + float(j) * 5.0)
+			poke_f32(fverts, o + 12, 0.0 - dx / len)
+			poke_f32(fverts, o + 16, 1.0 / len)
+			poke_f32(fverts, o + 20, 0.0 - dz / len)
+			i = i + 1
+		}
+		j = j + 1
+	}
+	p = fverts
+}
+
+// Trails: n flat segments in (f32 x1 z1 x2 z2 kind) are cut into pieces of at most 10 m and laid on the
+// ground, out (f32 x y z x y z kind). With out = 0 nothing is written: the count alone, to size it.
+export func drape(n, inbuf, out) (count) {
+	count = 0
+	k := 0
+	while k < n {
+		x1 := peek_f32(inbuf, k * 20)
+		z1 := peek_f32(inbuf, k * 20 + 4)
+		x2 := peek_f32(inbuf, k * 20 + 8)
+		z2 := peek_f32(inbuf, k * 20 + 12)
+		dx := x2 - x1
+		dz := z2 - z1
+		parts := int(sqrt(dx * dx + dz * dz) / 10.0) + 1
+		if out != 0 {
+			kind := peek_f32(inbuf, k * 20 + 16)
+			ax := x1
+			az := z1
+			ay := ground(ax, az)
+			i := 1
+			while i <= parts {
+				bx := x1 + dx * float(i) / float(parts)
+				bz := z1 + dz * float(i) / float(parts)
+				by := ground(bx, bz)
+				o := (count + i - 1) * 28
+				poke_f32(out, o, ax)
+				poke_f32(out, o + 4, ay)
+				poke_f32(out, o + 8, az)
+				poke_f32(out, o + 12, bx)
+				poke_f32(out, o + 16, by)
+				poke_f32(out, o + 20, bz)
+				poke_f32(out, o + 24, kind)
+				ax = bx
+				ay = by
+				az = bz
+				i = i + 1
+			}
+		}
+		count = count + parts
+		k = k + 1
+	}
+}
+
+func rad(d) (r) { r = d * 0.017453292519943295 }
+
+// Where the sun is for a place, a day of the year and the French clock time.
+// Returns the altitude in degrees and keeps the direction for the light and the shadows.
+export func sun(lat, lon, day, clock) (alt) {
+	lat = lat + 0.0
+	lon = lon + 0.0
+	clock = clock + 0.0
+	n := float(day)
+	offset := 1.0
+	if int(day) >= 87 && int(day) < 300 { offset = 2.0 }   // summer time, near enough
+	decl := rad(23.44) * sin(6.283185307179586 * (284.0 + n) / 365.0)
+	b := 6.283185307179586 * (n - 81.0) / 364.0
+	eot := 9.87 * sin(2.0 * b) - 7.53 * cos(b) - 1.5 * sin(b)
+	solar := clock - offset + lon / 15.0 + eot / 60.0
+	h := rad((solar - 12.0) * 15.0)
+	phi := rad(lat)
+	a := asin(sin(phi) * sin(decl) + cos(phi) * cos(decl) * cos(h))
+	az := atan2(sin(h), cos(h) * sin(phi) - sin(decl) / cos(decl) * cos(phi)) + 3.141592653589793
+	sunx = cos(a) * sin(az)
+	suny = sin(a)
+	sunz = 0.0 - cos(a) * cos(az)
+	alt = a / rad(1.0)
+}
+
+export func sun_x() (v) { v = sunx }
+export func sun_y() (v) { v = suny }
+export func sun_z() (v) { v = sunz }
+
+export func shadow_cols() (n) { n = (nx + 1) / 2 }
+export func shadow_rows() (n) { n = (ny + 1) / 2 }
+
+func in_sun(x, z, y) (b) {
+	flat := sqrt(sunx * sunx + sunz * sunz)
+	if suny <= 0.0 { return false }
+	if flat < 0.001 { return true }
+	dx := sunx / flat
+	dz := sunz / flat
+	rise := suny / flat
+	d := 40.0
+	stride := 30.0
+	while y + d * rise < 2210.0 {
+		px := x + dx * d
+		pz := z + dz * d
+		if !inside(px, pz) { return true }
+		if coarse(px, pz) > y + d * rise + 4.0 { return false }
+		d = d + stride
+		stride = stride * 1.03
+	}
+	b = true
+}
+
+// Cast shadows of the mountains, one byte per 40 m cell.
+export func shadows() (p) {
+	w := shadow_cols()
+	h := shadow_rows()
+	if lit == 0 { lit = alloc(w * h) }
+	j := 0
+	while j < h {
+		i := 0
+		while i < w {
+			gi := clampi(i * 2, 0, nx - 1)
+			gj := clampi(j * 2, 0, ny - 1)
+			v := 0
+			if in_sun(float(gi) * step - half_w(), float(gj) * step - half_d(), sample(gi, gj)) { v = 255 }
+			poke_u8(lit, j * w + i, v)
+			i = i + 1
+		}
+		j = j + 1
+	}
+	p = lit
+}
+
+// Orbit camera around a point on the ground. yaw 0 looks north, pitch is how far down it looks.
+export func camera(tx, tz, yaw, pitch, dist, ratio) (p) {
+	tx = tx + 0.0
+	tz = tz + 0.0
+	yaw = yaw + 0.0
+	pitch = pitch + 0.0
+	dist = dist + 0.0
+	aspect = ratio + 0.0
+	ty := ground(tx, tz)
+	cp := cos(pitch)
+	fx = sin(yaw) * cp
+	fy = 0.0 - sin(pitch)
+	fz = 0.0 - cos(yaw) * cp
+	eyex = tx - fx * dist
+	eyey = ty - fy * dist
+	eyez = tz - fz * dist
+	floor_y := ground(eyex, eyez) + 40.0
+	if eyey < floor_y {                  // never under the ground: rise and keep looking at the target
+		eyey = floor_y
+		vx := tx - eyex
+		vy := ty - eyey
+		vz := tz - eyez
+		l := sqrt(vx * vx + vy * vy + vz * vz)
+		fx = vx / l
+		fy = vy / l
+		fz = vz / l
+	}
+	p = build(20.0)
+}
+
+// A free camera for the jump: eye and what it looks at, with a near plane close enough for a plane.
+export func look(x, y, z, tx, ty, tz, ratio) (p) {
+	p = look_near(x, y, z, tx, ty, tz, ratio, 1.5)
+}
+
+// The same, with the near plane given: a person's eyes 1.6 m off the ground want it much closer than a plane's.
+export func look_near(x, y, z, tx, ty, tz, ratio, near) (p) {
+	near = near + 0.0
+	eyex = x + 0.0
+	eyey = y + 0.0
+	eyez = z + 0.0
+	vx := tx + 0.0 - eyex
+	vy := ty + 0.0 - eyey
+	vz := tz + 0.0 - eyez
+	l := sqrt(vx * vx + vy * vy + vz * vz)
+	fx = vx / l
+	fy = vy / l
+	fz = vz / l
+	aspect = ratio + 0.0
+	p = build(near)
+}
+
+// The view matrix from the eye and forward direction.
+func build(near) (p) {
+	rl := sqrt(fx * fx + fz * fz)
+	rx = 0.0 - fz / rl
+	ry = 0.0
+	rz = fx / rl
+	ux = ry * fz - rz * fy
+	uy = rz * fx - rx * fz
+	uz = rx * fy - ry * fx
+	far := 90000.0
+	sx := 1.0 / (thalf * aspect)
+	sy := 1.0 / thalf
+	a := (far + near) / (near - far)
+	b := 2.0 * far * near / (near - far)
+	ex := 0.0 - (rx * eyex + ry * eyey + rz * eyez)
+	ey := 0.0 - (ux * eyex + uy * eyey + uz * eyez)
+	ez := fx * eyex + fy * eyey + fz * eyez
+	col(0, sx * rx, sy * ux, a * (0.0 - fx), fx)
+	col(1, sx * ry, sy * uy, a * (0.0 - fy), fy)
+	col(2, sx * rz, sy * uz, a * (0.0 - fz), fz)
+	col(3, sx * ex, sy * ey, a * ez + b, 0.0 - ez)
+	p = mat
+}
+
+func col(c, a, b, d, e) {
+	poke_f32(mat, c * 16, a)
+	poke_f32(mat, c * 16 + 4, b)
+	poke_f32(mat, c * 16 + 8, d)
+	poke_f32(mat, c * 16 + 12, e)
+}
+
+// The ground under a screen point (-1..1, y up). True if the ray meets the map.
+export func pick(sx, sy) (hit) {
+	kx := (sx + 0.0) * thalf * aspect
+	ky := (sy + 0.0) * thalf
+	dx := fx + rx * kx + ux * ky
+	dy := fy + ry * kx + uy * ky
+	dz := fz + rz * kx + uz * ky
+	l := sqrt(dx * dx + dy * dy + dz * dz)
+	dx = dx / l
+	dy = dy / l
+	dz = dz / l
+	t := 20.0
+	last := 0.0
+	while t < 80000.0 {
+		x := eyex + dx * t
+		y := eyey + dy * t
+		z := eyez + dz * t
+		gap := y - ground(x, z)
+		if inside(x, z) && gap < 0.0 {
+			lo := last
+			hi := t
+			k := 0
+			while k < 20 {
+				m := (lo + hi) * 0.5
+				if eyey + dy * m < ground(eyex + dx * m, eyez + dz * m) { hi = m } else { lo = m }
+				k = k + 1
+			}
+			hitx = eyex + dx * hi
+			hitz = eyez + dz * hi
+			return true
+		}
+		last = t
+		s := gap * 0.4
+		if s < 10.0 { s = 10.0 }
+		if s > 400.0 { s = 400.0 }
+		t = t + s
+	}
+	hit = false
+}
+
+export func hit_x() (v) { v = hitx }
+export func hit_z() (v) { v = hitz }
+
+// Is a point of the world hidden behind the terrain, seen from the eye?
+func hidden(x, y, z) (b) {
+	k := 1
+	while k < 48 {
+		t := float(k) / 48.0
+		px := eyex + (x - eyex) * t
+		pz := eyez + (z - eyez) * t
+		if inside(px, pz) && ground(px, pz) > eyey + (y - eyey) * t + 25.0 { return true }
+		k = k + 1
+	}
+	b = false
+}
+
+// Project n labels. in: f32 x, z per label. out: f32 screen x, y (-1..1), distance (-1: not visible).
+export func project(n, inbuf, outbuf) {
+	k := 0
+	while k < n {
+		x := peek_f32(inbuf, k * 8)
+		z := peek_f32(inbuf, k * 8 + 4)
+		y := ground(x, z) + 30.0
+		dx := x - eyex
+		dy := y - eyey
+		dz := z - eyez
+		depth := dx * fx + dy * fy + dz * fz
+		sx := 0.0
+		sy := 0.0
+		d := 0.0 - 1.0
+		if depth > 50.0 {
+			sx = (dx * rx + dy * ry + dz * rz) / (depth * thalf * aspect)
+			sy = (dx * ux + dy * uy + dz * uz) / (depth * thalf)
+			if sx > 0.0 - 1.05 && sx < 1.05 && sy > 0.0 - 1.05 && sy < 1.05 && !hidden(x, y, z) { d = depth }
+		}
+		poke_f32(outbuf, k * 12, sx)
+		poke_f32(outbuf, k * 12 + 4, sy)
+		poke_f32(outbuf, k * 12 + 8, d)
+		k = k + 1
+	}
+}
+
+export func buffer(n) (p) { p = alloc(n + 0) }
+export func release(p) { if p != 0 { free(p) } }
+
+// LiDAR: n LAS records (format 6: x, y, z as i32, classification at byte 16) to map vertices
+// (f32 x y z class), noise left out. kx/bx.. carry the file's scale and offset into map metres.
+export func points(n, inbuf, reclen, kx, bx, ky, by, kz, bz, out) (count) {
+	kx = kx + 0.0
+	bx = bx + 0.0
+	ky = ky + 0.0
+	by = by + 0.0
+	kz = kz + 0.0
+	bz = bz + 0.0
+	count = 0
+	k := 0
+	while k < n {
+		o := k * reclen
+		class := peek_u8(inbuf, o + 16)
+		if class != 7 && class != 18 {
+			w := count * 16
+			poke_f32(out, w, float(peek_i32(inbuf, o)) * kx + bx)
+			poke_f32(out, w + 4, float(peek_i32(inbuf, o + 8)) * kz + bz)
+			poke_f32(out, w + 8, float(peek_i32(inbuf, o + 4)) * ky + by)
+			poke_f32(out, w + 12, float(class))
+			count = count + 1
+		}
+		k = k + 1
+	}
+}

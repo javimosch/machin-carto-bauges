@@ -1,0 +1,9 @@
+# rubble limestone wall, grey-buff. One tile = 2 m
+material stone
+s = stones 8 0.75 3
+tone = ramp s.id #8e8a7c #a09b8a #b3ad9a #99937f
+col = over #6a665a tone s.mask
+grain = noise 70 4 0.6
+col2 = vary col grain 0.85 1.15
+albedo col2
+height s.dome

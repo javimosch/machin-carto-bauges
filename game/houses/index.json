@@ -1,0 +1,97 @@
+[
+{
+"name": "village_a",
+"family": "village",
+"floors": 2
+},
+{
+"name": "village_small",
+"family": "village",
+"floors": 2
+},
+{
+"name": "village_hip",
+"family": "village",
+"floors": 2
+},
+{
+"name": "village_row",
+"family": "village",
+"floors": 3
+},
+{
+"name": "village_low",
+"family": "village",
+"floors": 1
+},
+{
+"name": "village_block",
+"family": "village",
+"floors": 4
+},
+{
+"name": "chalet_a",
+"family": "chalet",
+"floors": 2
+},
+{
+"name": "chalet_small",
+"family": "chalet",
+"floors": 2
+},
+{
+"name": "chalet_large",
+"family": "chalet",
+"floors": 3
+},
+{
+"name": "chalet_low",
+"family": "chalet",
+"floors": 1
+},
+{
+"name": "farm_a",
+"family": "farm",
+"floors": 2
+},
+{
+"name": "farm_barn",
+"family": "farm",
+"floors": 1
+},
+{
+"name": "farm_long",
+"family": "farm",
+"floors": 2
+},
+{
+"name": "farm_hip",
+"family": "farm",
+"floors": 2
+},
+{
+"name": "farm_hut",
+"family": "farm",
+"floors": 1
+},
+{
+"name": "shed_a",
+"family": "shed",
+"floors": 1
+},
+{
+"name": "shed_small",
+"family": "shed",
+"floors": 1
+},
+{
+"name": "shed_garage",
+"family": "shed",
+"floors": 1
+},
+{
+"name": "shed_hangar",
+"family": "shed",
+"floors": 1
+}
+]

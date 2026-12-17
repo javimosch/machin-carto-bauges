@@ -1,0 +1,9 @@
+# ochre render. One tile = 3 m
+material stone
+n = noise 4 6 0.6
+col = ramp n #b88c52 #c99d62 #d6ae78
+fine = noise 80 3 0.6
+col2 = vary col fine 0.93 1.07
+albedo col2
+h = mul fine 0.3
+height h

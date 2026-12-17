@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Carto Bauges · le Cœur des Bauges en 3D</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="map"></canvas>
+<div id="labels"></div>
+<aside id="panel">
+  <h1>Carto Bauges</h1>
+  <p class="sub">Les 14 communes du Cœur des Bauges</p>
+  <button id="here" title="Cliquer sur la carte : on démarre à pied, sans avion ni saut (ou double-clic)">📍 Se poser ici</button>
+  <button id="jump">🪂 Saut en parapente</button>
+  <h2>Vue</h2>
+  <div class="seg" id="view"><button data-v="0" class="on">Photo</button><button data-v="1">Relief</button><button data-v="2">LiDAR</button></div>
+  <div class="seg" id="colour" hidden><button data-c="0" class="on">Couleurs photo</button><button data-c="1">Classes</button></div>
+  <h2>Analyse</h2>
+  <div class="seg" id="analysis"><button data-a="0" class="on">Aucune</button><button data-a="1">Pente</button><button data-a="2">Exposition</button><button data-a="3">Replats</button></div>
+  <div id="legend"></div>
+  <h2>Qualité</h2>
+  <div class="seg" id="quality"><button data-q="auto">Auto</button><button data-q="light">Léger</button><button data-q="full">Normal</button></div>
+  <p id="qnote" class="sub"></p>
+  <h2>Afficher</h2>
+  <label><input type="checkbox" id="names" checked> Noms</label>
+  <label><input type="checkbox" id="borders" checked> Limites des communes</label>
+  <label><input type="checkbox" id="shade" checked> Ombres portées</label>
+  <label><input type="checkbox" id="trails" checked> Sentiers <i class="key marked"></i>balisés <i class="key path"></i>autres</label>
+  <details><summary>Itinéraires balisés</summary><ul id="routes"></ul></details>
+  <details><summary>Communes</summary><ul id="communes"></ul></details>
+</aside>
+<button id="toggle" aria-label="Menu">☰</button>
+<button id="tclock" aria-label="Heure et date">🕐</button>
+<div id="compass" title="Remettre le nord en haut"><span>▲</span>N</div>
+<div id="readout"></div>
+<div id="time">
+  <div class="row"><span id="when"></span><button id="now" title="Date et heure réelles">Maintenant</button></div>
+  <div class="row presets"><button data-p="dawn">Aube</button><button data-p="noon">Midi</button><button data-p="eve">Soir</button><button data-p="dusk">Coucher</button><button data-p="night">Nuit</button></div>
+  <label>Heure <input type="range" id="hour" min="0" max="24" step="any"></label>
+  <label>Jour <input type="range" id="day" min="1" max="365" step="1"></label>
+  <div class="row"><button id="lapse" title="Faire défiler le temps">▶</button><select id="speed" title="Vitesse"><option value="120">×120</option><option value="600" selected>×600</option><option value="3000">×3000</option></select></div>
+</div>
+<div id="toast" hidden></div>
+<div id="credits">Relief, photos et nuages de points © IGN (LiDAR HD, BD ORTHO, BD TOPO, Licence Ouverte) · Lieux © contributeurs OpenStreetMap (ODbL) · Communes : geo.api.gouv.fr</div>
+<div id="detail"></div>
+<div id="game" hidden><div id="gauges"></div><div id="tips"></div><div id="result" hidden></div></div>
+<div id="loading">Chargement…</div>
+<script src="lidar.js"></script>
+<script src="detail.js"></script>
+<script src="trees.js"></script>
+<script src="houses.js"></script>
+<script src="grass.js"></script>
+<script src="sky.js"></script>
+<script src="music.js"></script>
+<script src="volume.js"></script>
+<script src="game.js"></script>
+<script src="touch.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

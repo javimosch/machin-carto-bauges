@@ -1,0 +1,9 @@
+# weathered larch boards, brown, vertical. One tile = 2 m
+material wood
+b = bricks 1 16 0.05 0.04 0
+tone = ramp b.id #4a3329 #5e4336 #6f503f #54392d
+col = over #231812 tone b.mask
+g = grain b 2 40 3
+col2 = vary col g 0.8 1.15
+albedo col2
+height b

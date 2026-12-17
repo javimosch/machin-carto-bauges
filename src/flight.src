@@ -1,0 +1,289 @@
+// The jump: a light plane on autopilot, a controlled freefall, a paraglider. Same world as core.src;
+// heading 0 is north (-z), turning right increases it.
+var ax = 0.0        // the plane
+var ay = 0.0
+var az = 0.0
+var ah = 0.0
+var abank = 0.0
+var qx = 0.0        // the jumper
+var qy = 0.0
+var qz = 0.0
+var qvx = 0.0
+var qvy = 0.0
+var qvz = 0.0
+var qh = 0.0
+var qbank = 0.0
+var qtrack = 0.0
+var qdive = 0.0
+var qopen = 0.0
+var qair = 10.5     // the wing's airspeed
+var qstall = 0.0
+var qlift = 0.0     // the air around him, m/s upward
+var wx = 3.0        // the valley wind, m/s
+var wz = 0.0
+var therm = 0       // f32 x z per thermal
+var ntherm = 0
+var impact = 0.0
+var hurtv = 0.0
+var fieldx = 0.0
+var fieldz = 0.0
+
+func slope_at(x, z) (s) {
+	gx := (ground(x + 10.0, z) - ground(x - 10.0, z)) / 20.0
+	gz := (ground(x, z + 10.0) - ground(x, z - 10.0)) / 20.0
+	s = sqrt(gx * gx + gz * gz)
+}
+
+// A new flight: the wind, the thermals over slopes that face the sun, the plane west of the valley.
+export func air_start(windx, windz) {
+	wx = windx + 0.0
+	wz = windz + 0.0
+	if therm == 0 { therm = alloc(24 * 8) }
+	ntherm = 0
+	k := 1
+	while k < 600 && ntherm < 24 {
+		x := (frac(float(k) * 0.7548776662) - 0.5) * half_w() * 1.6
+		z := (frac(float(k) * 0.5698402909) - 0.5) * half_d() * 1.6
+		h := coarse(x, z)
+		south := coarse(x, z - 60.0) - coarse(x, z + 60.0)
+		if h > 700.0 && h < 1700.0 && south > 40.0 {
+			poke_f32(therm, ntherm * 8, x)
+			poke_f32(therm, ntherm * 8 + 4, z)
+			ntherm = ntherm + 1
+		}
+		k = k + 1
+	}
+	ax = 0.0 - 4000.0
+	ay = 2700.0
+	az = 1500.0
+	ah = 1.5707963
+	abank = 0.0
+}
+
+// Put the plane 1.5 km behind a point of the map, flying over it.
+export func plane_place(x, z, heading) {
+	x = x + 0.0
+	z = z + 0.0
+	heading = heading + 0.0
+	ah = heading
+	ax = x - sin(heading) * 1500.0
+	az = z + cos(heading) * 1500.0
+	ay = 2700.0
+}
+
+func frac(v) (f) { f = v - float(int(v)) }
+
+func turn_toward(h, want, rate) (r) {
+	d := want - h
+	while d > 3.14159265 { d = d - 6.28318531 }
+	while d < 0.0 - 3.14159265 { d = d + 6.28318531 }
+	if d > rate { d = rate }
+	if d < 0.0 - rate { d = 0.0 - rate }
+	r = h + d
+}
+
+func ease(v, want, rate, dt) (r) {
+	k := rate * dt
+	if k > 1.0 { k = 1.0 }
+	r = v + (want - v) * k
+}
+
+// The plane: flown with turn and climb; left alone it holds its heading, and only turns back at the edge of the massif.
+export func plane_step(dt, turn, climb) {
+	dt = dt + 0.0
+	turn = turn + 0.0
+	climb = climb + 0.0
+	bank := turn * 0.6
+	if turn == 0.0 {
+		// outside 7 km of the middle and still heading away: come round towards it
+		home := atan2(0.0 - ax, az)
+		if sqrt(ax * ax + az * az) > 7000.0 && cos(home - ah) < 0.7 {
+			want := turn_toward(ah, home, 0.12 * dt)
+			bank = (want - ah) / (dt + 0.000001) * 2.5
+			ah = want
+		}
+	} else {
+		ah = ah + turn * 0.25 * dt
+	}
+	abank = ease(abank, bank, 2.0, dt)
+	ay = ay + climb * 8.0 * dt
+	if climb == 0.0 { ay = ease(ay, 2700.0, 0.02, dt) }
+	if ay > 4000.0 { ay = 4000.0 }
+	if ay < ground(ax, az) + 500.0 { ay = ground(ax, az) + 500.0 }
+	ax = ax + sin(ah) * 50.0 * dt
+	az = az - cos(ah) * 50.0 * dt
+}
+
+export func jump() {
+	qx = ax - cos(ah) * 2.0
+	qy = ay - 1.5
+	qz = az - sin(ah) * 2.0
+	qvx = sin(ah) * 45.0
+	qvy = 0.0 - 2.0
+	qvz = 0.0 - cos(ah) * 45.0
+	qh = ah
+	qbank = 0.0
+	qtrack = 0.0
+	qdive = 0.0
+	qopen = 0.0
+	qair = 10.5
+	qstall = 0.0
+}
+
+func contact() (result) {
+	result = 0
+	h := ground(qx, qz)
+	if qy - 0.95 <= h {
+		vs := 0.0 - qvy
+		gs := sqrt(qvx * qvx + qvz * qvz)
+		s := slope_at(qx, qz)
+		impact = sqrt(vs * vs + gs * gs)
+		qy = h + 0.95
+		if qopen > 0.8 && vs <= 2.8 && gs <= 7.5 && s <= 0.55 {
+			hurtv = 0.0
+			result = 1
+		} else {
+			hurtv = (impact - 7.0) * 7.0
+			if s > 0.6 { hurtv = hurtv + (s - 0.6) * 30.0 }
+			if impact > 30.0 { hurtv = 200.0 }
+			if hurtv < 0.0 { hurtv = 0.0 }
+			result = 2
+		}
+	}
+}
+
+// Freefall: flat he falls at 52 m/s; tracking trades fall for 38 m/s forward; head down he drops at 75.
+export func fall_step(dt, turn, track, dive) (result) {
+	dt = dt + 0.0
+	turn = turn + 0.0
+	qtrack = ease(qtrack, track + 0.0, 2.5, dt)
+	qdive = ease(qdive, dive + 0.0, 2.0, dt)
+	qbank = ease(qbank, turn, 4.0, dt)
+	qh = qh + qbank * 1.5 * dt
+	vt := 52.0 - 7.0 * qtrack + 23.0 * qdive
+	qvy = qvy - 9.81 * (1.0 - (qvy * qvy) / (vt * vt)) * dt
+	fwd := 38.0 * qtrack * (1.0 - qdive)
+	qvx = ease(qvx, sin(qh) * fwd + wx, 0.45, dt)
+	qvz = ease(qvz, 0.0 - cos(qh) * fwd + wz, 0.45, dt)
+	qx = qx + qvx * dt
+	qy = qy + qvy * dt
+	qz = qz + qvz * dt
+	result = contact()
+}
+
+// Air going up: the wind climbing a slope, and thermals.
+func rising(x, y, z) (w) {
+	agl := y - ground(x, z)
+	if agl < 0.0 { agl = 0.0 }
+	gx := (coarse(x + 60.0, z) - coarse(x - 60.0, z)) / 120.0
+	gz := (coarse(x, z + 60.0) - coarse(x, z - 60.0)) / 120.0
+	w = (wx * gx + wz * gz) * 1.4 * exp(0.0 - agl / 220.0)
+	if w > 4.0 { w = 4.0 }
+	if w < 0.0 - 2.5 { w = 0.0 - 2.5 }
+	k := 0
+	while k < ntherm {
+		dx := x - peek_f32(therm, k * 8)
+		dz := z - peek_f32(therm, k * 8 + 4)
+		d := (dx * dx + dz * dz) / (170.0 * 170.0)
+		if d < 4.0 && y < 2600.0 { w = w + 3.2 * exp(0.0 - d * 1.6) }
+		k = k + 1
+	}
+}
+
+// The wing: brakes 0..1 per hand (their difference turns, together they slow and flare), bar 0..1.
+export func wing_step(dt, left, right, bar) (result) {
+	dt = dt + 0.0
+	left = left + 0.0
+	right = right + 0.0
+	bar = bar + 0.0
+	qopen = qopen + dt / 2.5
+	if qopen > 1.0 { qopen = 1.0 }
+	both := left
+	if right < both { both = right }
+	want := 10.5 + 4.0 * bar - 5.0 * both
+	before := qair
+	qair = ease(qair, want, 1.1, dt)
+	sink := 1.15 + 0.85 * bar + 1.0 * both * both + 0.25 * (left + right)
+	if both > 0.9 { qstall = qstall + dt } else { qstall = 0.0 }
+	if qstall > 3.0 { sink = 6.5 }                         // held too long: it stops flying
+	bank := (right - left) * 0.75
+	qbank = ease(qbank, bank, 1.8, dt)
+	qh = qh + 9.81 * sin(qbank) / cos(qbank) / (qair + 1.0) * dt
+	c := cos(qbank)
+	sink = sink / (c * sqrt(c))
+	// flare: speed given up in the last moments holds him up
+	flare := (before - qair) / (dt + 0.000001) * 0.6
+	if flare < 0.0 { flare = flare * 0.3 }
+	if qstall > 3.0 { flare = 0.0 }
+	qlift = rising(qx, qy, qz)
+	vy := flare - sink + qlift
+	rate := 0.4 + 3.0 * qopen * qopen
+	qvy = ease(qvy, vy, rate, dt)
+	qvx = ease(qvx, sin(qh) * qair + wx, rate, dt)
+	qvz = ease(qvz, 0.0 - cos(qh) * qair + wz, rate, dt)
+	qx = qx + qvx * dt
+	qy = qy + qvy * dt
+	qz = qz + qvz * dt
+	qtrack = 0.0
+	qdive = 0.0
+	result = contact()
+}
+
+export func plane_x() (v) { v = ax }
+export func plane_y() (v) { v = ay }
+export func plane_z() (v) { v = az }
+export func plane_heading() (v) { v = ah }
+export func plane_bank() (v) { v = abank }
+export func man_x() (v) { v = qx }
+export func man_y() (v) { v = qy }
+export func man_z() (v) { v = qz }
+export func man_heading() (v) { v = qh }
+export func man_bank() (v) { v = qbank }
+export func man_track() (v) { v = qtrack }
+export func man_dive() (v) { v = qdive }
+export func man_open() (v) { v = qopen }
+export func man_vx() (v) { v = qvx }
+export func man_vy() (v) { v = qvy }
+export func man_vz() (v) { v = qvz }
+export func man_impact() (v) { v = impact }
+export func man_damage() (v) { v = hurtv }
+
+// A flat spot near a place, to aim for: the first one found going outwards.
+export func field(cx, cz) (found) {
+	cx = cx + 0.0
+	cz = cz + 0.0
+	r := 80.0
+	while r < 1800.0 {
+		k := 0
+		while k < 24 {
+			a := float(k) * 0.2617994
+			x := cx + sin(a) * r
+			z := cz - cos(a) * r
+			h := coarse(x, z)
+			if abs_(coarse(x + 40.0, z) - h) < 3.5 && abs_(coarse(x - 40.0, z) - h) < 3.5 && abs_(coarse(x, z + 40.0) - h) < 3.5 && abs_(coarse(x, z - 40.0) - h) < 3.5 {
+				fieldx = x
+				fieldz = z
+				return true
+			}
+			k = k + 1
+		}
+		r = r + 60.0
+	}
+	found = false
+}
+
+func abs_(v) (r) {
+	r = v
+	if v < 0.0 { r = 0.0 - v }
+}
+
+export func field_x() (v) { v = fieldx }
+export func field_z() (v) { v = fieldz }
+
+// 1000 for the middle of the target; landing on your feet matters more than the distance.
+export func score(dist, onfeet, health) (pts) {
+	near := 1000.0 - (dist + 0.0) * 1.5
+	if near < 0.0 { near = 0.0 }
+	pts = int(near * (health + 0.0) / 100.0)
+	if onfeet != 0 { pts = pts + 500 }
+}

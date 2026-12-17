@@ -1,0 +1,15 @@
+# grey limestone scree and outcrop for the steep slopes of the Bauges. One tile = about 4 m
+material stone
+s = stones 7 0.72 3
+big = stones 3 0.7 11
+sc = scale s 0.7
+t = top big sc
+tone = ramp t.id #6f6e69 #85837c #9b988f #5c5b57
+col = over #3a3a38 tone t.mask
+cracks = noise 24 4 0.55
+col2 = vary col cracks 0.8 1.15
+moss = noise 5 5 0.6
+mm = step moss 0.62 0.78
+col3 = over col2 #4a5a30 mm
+albedo col3
+height t

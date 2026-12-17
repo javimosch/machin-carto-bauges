@@ -1,0 +1,13 @@
+# seated in the harness, hands up on the brake toggles
+root 0 0 0.9
+LeftArm side 140
+RightArm side 140
+LeftArm fwd 20
+RightArm fwd 20
+LeftForeArm fwd 40
+RightForeArm fwd 40
+LeftLeg fwd 72
+RightLeg fwd 72
+LeftShin fwd -68
+RightShin fwd -68
+Spine1 fwd -8

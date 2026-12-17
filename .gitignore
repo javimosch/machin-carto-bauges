@@ -1,0 +1,6 @@
+build/
+__pycache__/
+web/pilot.wasm
+web/data/*.mesh
+web/data/jumper.skin
+.deployrc

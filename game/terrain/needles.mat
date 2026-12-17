@@ -1,0 +1,13 @@
+# fallen needles and twigs: a forest floor, and the dark mass of a spruce. One tile = about 1 m
+material fabric
+a = scatter needle 40 1.0 0.45 0.04 5
+t = scatter twig 6 0.5 0.7 0.05 9
+h = max a t
+n = noise 18 4 0.55
+base = ramp n #1c1710 #2a2116 #3a2d1b
+tone = ramp a.id #3a2a14 #5a3f1e #7a5a2a #2f3b18
+col = over base tone a.mask
+d = noise 40 3 0.5
+col2 = vary col d 0.75 1.2
+albedo col2
+height h

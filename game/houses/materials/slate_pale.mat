@@ -1,0 +1,9 @@
+# pale grey slate and shingle roof (farms). One tile = 2 m
+material stone
+b = bricks 8 10 0.07 0.05
+tone = ramp b.id #8f8e83 #a2a196 #b2b0a4 #98978b
+col = over #3a3935 tone b.mask
+grain = noise 40 4 0.6
+col2 = vary col grain 0.88 1.12
+albedo col2
+height b

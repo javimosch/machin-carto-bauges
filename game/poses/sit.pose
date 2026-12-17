@@ -1,0 +1,26 @@
+# easy cross-legged seat (sukhasana): knees wide and dropped, shins crossed low, back straight and tall, head level,
+# elbows a little out, hands resting on the knees. After the reference photo, pose 1.
+root 0 0
+LeftLeg fwd 85
+RightLeg fwd 85
+LeftLeg side 40
+RightLeg side 40
+LeftShin fwd -165
+RightShin fwd -165
+LeftShin side -25
+RightShin side -25
+LeftFoot fwd 12
+RightFoot fwd 12
+Hips fwd 0
+Spine1 fwd -2
+Chest fwd -2
+Neck1 fwd -2
+Head fwd 0
+LeftArm fwd 38
+RightArm fwd 38
+LeftArm side 34
+RightArm side 34
+LeftForeArm fwd 46
+RightForeArm fwd 46
+LeftHand fwd 10
+RightHand fwd 10

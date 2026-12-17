@@ -1,0 +1,16 @@
+# the box position: elbows level with the shoulders, hands by the head, hips pushed down, knees bent
+root 0 0 0.9
+LeftArm side 90
+RightArm side 90
+LeftForeArm side 75
+RightForeArm side 75
+LeftArm fwd -12
+RightArm fwd -12
+LeftLeg side 14
+RightLeg side 14
+LeftLeg fwd -10
+RightLeg fwd -10
+LeftShin fwd -50
+RightShin fwd -50
+Chest fwd -10
+Head fwd -18
