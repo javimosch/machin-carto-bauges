@@ -146,7 +146,7 @@ function texture(unit, image, mip) {
   return t;
 }
 const load = (url, as) => fetch(url).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r[as](); });
-const image = url => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(url)); i.src = url; });
+const image = url => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => no(new Error(url)); i.src = url; });   // CORS-clean, so WebGL accepts it even from a CDN
 
 // ---- 5 m tiles: around what is looked at, once close enough ----
 const fine = new Map();        // tile -> { vao, buffer } : loaded in the core and drawn, always both
@@ -362,7 +362,7 @@ function loadGround() {
   gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(12).fill(110));
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.activeTexture(gl.TEXTURE0);
-  const img = new Image();
+  const img = new Image(); img.crossOrigin = 'anonymous';
   img.onload = () => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 1536;
     const g = c.getContext('2d'); g.drawImage(img, 0, 0);

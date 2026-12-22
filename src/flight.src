@@ -16,8 +16,16 @@ var qbank = 0.0
 var qtrack = 0.0
 var qdive = 0.0
 var qopen = 0.0
-var qair = 10.5     // the wing's airspeed
-var qstall = 0.0
+var qair = 10.8     // the wing's airspeed
+var qstall = 0.0    // 0 flying, 1 fully stalled (builds and recovers gradually)
+var qspin = 0.0     // signed: a spin, when one wing stalls and the other flies
+var qbar = 0.0      // the speed bar as actually pushed, not as asked
+var qpitch = 0.0    // pendulum pitch, radians, positive nose down
+var qpitchv = 0.0
+var qprevboth = 0.0
+var qspiral = 0.0   // a held deep turn tightening into a spiral
+var qturnhold = 0.0
+var qtime = 0.0     // seconds since the air was started, for gusts
 var qlift = 0.0     // the air around him, m/s upward
 var wx = 3.0        // the valley wind, m/s
 var wz = 0.0
@@ -38,6 +46,7 @@ func slope_at(x, z) (s) {
 export func air_start(windx, windz) {
 	wx = windx + 0.0
 	wz = windz + 0.0
+	qtime = 0.0
 	if therm == 0 { therm = alloc(24 * 8) }
 	ntherm = 0
 	k := 1
@@ -126,8 +135,15 @@ export func jump() {
 	qtrack = 0.0
 	qdive = 0.0
 	qopen = 0.0
-	qair = 10.5
+	qair = 10.8
 	qstall = 0.0
+	qspin = 0.0
+	qbar = 0.0
+	qpitch = 0.0 - 0.3   // opening: he swings under a wing that is still inflating
+	qpitchv = 0.0
+	qprevboth = 0.0
+	qspiral = 0.0
+	qturnhold = 0.0
 }
 
 func contact() (result) {
@@ -171,56 +187,185 @@ export func fall_step(dt, turn, track, dive) (result) {
 	result = contact()
 }
 
-// Air going up: the wind climbing a slope, and thermals.
+// Air going up: the wind climbing a slope (and sinking, with rotor, on the lee side),
+// and thermals that are weak near the ground, lean downwind as they rise, and sink at
+// their edges. A little deterministic turbulence rides on whatever lift there is.
 func rising(x, y, z) (w) {
 	agl := y - ground(x, z)
 	if agl < 0.0 { agl = 0.0 }
 	gx := (coarse(x + 60.0, z) - coarse(x - 60.0, z)) / 120.0
 	gz := (coarse(x, z + 60.0) - coarse(x, z - 60.0)) / 120.0
-	w = (wx * gx + wz * gz) * 1.4 * exp(0.0 - agl / 220.0)
-	if w > 4.0 { w = 4.0 }
-	if w < 0.0 - 2.5 { w = 0.0 - 2.5 }
+	ridge := wx * gx + wz * gz
+	if ridge > 0.0 {
+		w = ridge * 1.5 * exp(0.0 - agl / 260.0)
+		if w > 4.5 { w = 4.5 }
+	} else {
+		w = ridge * 1.9 * exp(0.0 - agl / 340.0)
+		if w < 0.0 - 3.5 { w = 0.0 - 3.5 }
+	}
+	hf := agl / 250.0
+	if hf < 0.25 { hf = 0.25 }
+	if hf > 1.0 { hf = 1.0 }
+	top := (2700.0 - y) / 500.0
+	if top < 0.0 { top = 0.0 }
+	if top > 1.0 { top = 1.0 }
+	hf = hf * top
+	radius := 130.0 + agl * 0.08
+	if radius > 260.0 { radius = 260.0 }
 	k := 0
 	while k < ntherm {
-		dx := x - peek_f32(therm, k * 8)
-		dz := z - peek_f32(therm, k * 8 + 4)
-		d := (dx * dx + dz * dz) / (170.0 * 170.0)
-		if d < 4.0 && y < 2600.0 { w = w + 3.2 * exp(0.0 - d * 1.6) }
+		cx := peek_f32(therm, k * 8) + wx * agl * 0.10
+		cz := peek_f32(therm, k * 8 + 4) + wz * agl * 0.10
+		dx := x - cx
+		dz := z - cz
+		d := (dx * dx + dz * dz) / (radius * radius)
+		if d < 9.0 && hf > 0.0 {
+			w = w + 3.4 * hf * exp(0.0 - d * 1.7)
+			ring := sqrt(d) - 1.6
+			w = w - 0.9 * hf * exp(0.0 - ring * ring / 0.5)
+		}
 		k = k + 1
 	}
+	amp := 0.10 + 0.16 * abs_(w)
+	if amp > 0.65 { amp = 0.65 }
+	w = w + amp * (sin(qtime * 2.3 + x * 0.013 + z * 0.007) + 0.6 * sin(qtime * 3.7 + z * 0.017)) / 1.6
 }
 
-// The wing: brakes 0..1 per hand (their difference turns, together they slow and flare), bar 0..1.
+func clampf(v, lo, hi) (r) {
+	r = v
+	if r < lo { r = lo }
+	if r > hi { r = hi }
+}
+
+// The wing, flown like a paraglider rather than steered like a plane:
+//  - a polar: min sink near 9.9 m/s with a touch of brake, trim 10.8 (about 10:1),
+//    full bar about 15.3 m/s sinking 2.6, deep brakes mushing then stalling;
+//  - energy: slowing down trades speed for height (the flare), speeding up costs
+//    height (the surge dive when the brakes come off or the bar goes on);
+//  - a pendulum pitch that the brakes, the bar and the gusts excite;
+//  - stall that builds over seconds and recovers in a dive when the hands come up,
+//    a spin if one brake is pulled deep while slow, and a spiral if a deep turn
+//    is held; bank arrives with lag and sink grows with the load in a turn;
+//  - wind that eases near the ground, so a landing into wind still has ground speed.
+// Brakes are 0..1 per hand, bar 0..1.
 export func wing_step(dt, left, right, bar) (result) {
 	dt = dt + 0.0
-	left = left + 0.0
-	right = right + 0.0
-	bar = bar + 0.0
+	left = clampf(left + 0.0, 0.0, 1.0)
+	right = clampf(right + 0.0, 0.0, 1.0)
+	bar = clampf(bar + 0.0, 0.0, 1.0)
+	qtime = qtime + dt
 	qopen = qopen + dt / 2.5
 	if qopen > 1.0 { qopen = 1.0 }
+	grip := 0.3 + 0.7 * qopen          // brakes do little until the wing is open
+	left = left * grip
+	right = right * grip
+	bar = bar * qopen
 	both := left
 	if right < both { both = right }
-	want := 10.5 + 4.0 * bar - 5.0 * both
+	diff := right - left
+	adiff := abs_(diff)
+	// the bar takes about a second to push and comes off faster
+	if bar > qbar { qbar = ease(qbar, bar, 1.4, dt) } else { qbar = ease(qbar, bar, 2.2, dt) }
+	// stall severity: deep brakes below the (load-raised) stall speed, building slowly
+	// enough that a flare can touch down before it bites, recovering when hands rise
+	load := 1.0 / clampf(cos(qbank), 0.35, 1.0)
+	stall_speed := 7.0 * sqrt(clampf(load, 1.0, 2.2))
+	want_stall := 0.0
+	if both > 0.78 && qair < stall_speed + 0.7 {
+		want_stall = clampf((both - 0.78) / 0.22, 0.0, 1.0) * clampf((stall_speed + 0.7 - qair) / 1.4, 0.0, 1.0)
+	}
+	if want_stall > qstall {
+		qstall = ease(qstall, want_stall, 0.32, dt)
+	} else {
+		if both < 0.45 { qstall = ease(qstall, want_stall, 1.8, dt) } else { qstall = ease(qstall, want_stall, 0.5, dt) }
+	}
+	// spin: one brake deep while slow stalls that wing; from trim speed it only turns
+	want_spin := 0.0
+	deep := left
+	if right > deep { deep = right }
+	if adiff > 0.6 && deep > 0.8 && qair < 9.6 && both < 0.4 {
+		mag := clampf((adiff - 0.6) / 0.4, 0.0, 1.0) * clampf((9.6 - qair) / 1.4, 0.0, 1.0)
+		if diff > 0.0 { want_spin = mag } else { want_spin = 0.0 - mag }
+	}
+	if abs_(want_spin) > abs_(qspin) { qspin = ease(qspin, want_spin, 2.2, dt) } else { qspin = ease(qspin, want_spin, 1.1, dt) }
+	// a deep turn held for more than a few seconds tightens into a spiral
+	if adiff > 0.65 && qair > 8.6 {
+		qturnhold = qturnhold + dt
+		if qturnhold > 5.0 {
+			qspiral = qspiral + dt * 0.025
+			if qspiral > 0.30 { qspiral = 0.30 }
+		}
+	} else {
+		qturnhold = 0.0
+		qspiral = qspiral - dt * 0.25
+		if qspiral < 0.0 { qspiral = 0.0 }
+	}
+	// bank with lag, plus a wobble from the air he is in
+	bank := 0.70 * adiff * (0.85 + 0.15 * adiff)
+	if diff < 0.0 { bank = 0.0 - bank }
+	if adiff > 0.65 {
+		if diff > 0.0 { bank = bank + qspiral } else { bank = bank - qspiral }
+	}
+	bank = clampf(bank, 0.0 - 1.05, 1.05)
+	if abs_(qspin) > 0.1 { bank = qspin * 0.55 }
+	bank = bank + 0.035 * sin(qtime * 1.9 + qx * 0.01) * (1.0 + abs_(qlift))
+	qbank = ease(qbank, bank, 1.35, dt)
+	// the speed the controls ask for, on the polar
+	want := 10.8 + 4.2 * qbar * (1.0 - both) - (1.8 * both + 3.4 * both * both) - 0.9 * adiff
+	want = want + 1.2 * sin(qbank) * sin(qbank)
+	if qstall > 0.05 { want = want * (1.0 - qstall) + 3.2 * qstall }
+	if abs_(qspin) > 0.05 { want = want * (1.0 - abs_(qspin)) + 4.5 * abs_(qspin) }
+	// pendulum pitch: brakes pitch him up, the bar down, a stall recovery dives
+	pitch_want := 0.14 * qbar - 0.30 * both * both + 0.10 * sin(qbank) * sin(qbank)
+	if qstall > 0.3 && both >= 0.45 { pitch_want = 0.0 - 0.18 }
+	if qstall > 0.08 && both < 0.45 { pitch_want = pitch_want + 0.55 * qstall }
+	dboth := (both - qprevboth) / (dt + 0.000001)
+	qprevboth = both
+	omega := 1.75
+	acc := 0.0 - omega * omega * (qpitch - pitch_want) - 2.0 * 0.38 * omega * qpitchv
+	acc = acc - clampf(dboth, 0.0 - 3.0, 3.0) * 0.55
+	acc = acc + 0.25 * sin(qtime * 2.7 + qz * 0.011) * abs_(qlift)
+	qpitchv = qpitchv + acc * dt
+	qpitch = clampf(qpitch + qpitchv * dt, 0.0 - 0.55, 0.65)
+	// airspeed chases the polar, helped or hindered a little by the pitch
 	before := qair
-	qair = ease(qair, want, 1.1, dt)
-	sink := 1.15 + 0.85 * bar + 1.0 * both * both + 0.25 * (left + right)
-	if both > 0.9 { qstall = qstall + dt } else { qstall = 0.0 }
-	if qstall > 3.0 { sink = 6.5 }                         // held too long: it stops flying
-	bank := (right - left) * 0.75
-	qbank = ease(qbank, bank, 1.8, dt)
-	qh = qh + 9.81 * sin(qbank) / cos(qbank) / (qair + 1.0) * dt
-	c := cos(qbank)
-	sink = sink / (c * sqrt(c))
-	// flare: speed given up in the last moments holds him up
-	flare := (before - qair) / (dt + 0.000001) * 0.6
-	if flare < 0.0 { flare = flare * 0.3 }
-	if qstall > 3.0 { flare = 0.0 }
+	if want < qair { qair = ease(qair, want, 0.55, dt) } else { qair = ease(qair, want, 0.8, dt) }
+	qair = clampf(qair + 9.81 * sin(qpitch) * 0.12 * dt, 2.5, 17.5)
+	dair := (qair - before) / (dt + 0.000001)
+	// sink on the polar, worse in a turn, in the mush, stalled or spinning
+	sink := 0.95 + 0.035 * (qair - 9.0) * (qair - 9.0)
+	if qair < 8.5 {
+		mush := 0.55 * (8.5 - qair) * (8.5 - qair)
+		if mush > 3.5 { mush = 3.5 }
+		sink = sink + mush
+	}
+	sink = sink + 0.55 * both * both + 0.30 * adiff * adiff + 0.25 * qbar * qbar
+	c := clampf(cos(qbank), 0.35, 1.0)
+	sink = sink / (c * sqrt(sqrt(c)))
+	if qstall > 0.02 { sink = sink * (1.0 - qstall) + 6.2 * qstall }
+	if abs_(qspin) > 0.02 { sink = sink + 3.2 * abs_(qspin) }
+	if qopen < 1.0 { sink = sink + (1.0 - qopen) * (1.0 - qopen) * 6.0 }
+	// energy: the flare and the surge
+	energy := clampf(0.0 - dair * qair / 9.81 * 0.95, 0.0 - 3.2, 3.0)
+	if qstall > 0.4 && energy > 0.0 { energy = 0.0 }
+	agl := qy - ground(qx, qz) - 0.95
+	if agl < 0.0 { agl = 0.0 }
+	ge := 1.0
+	if agl < 4.0 { ge = 0.5 + 0.5 * agl / 4.0 }
 	qlift = rising(qx, qy, qz)
-	vy := flare - sink + qlift
+	vy := energy - sink * ge + qlift
 	rate := 0.4 + 3.0 * qopen * qopen
 	qvy = ease(qvy, vy, rate, dt)
-	qvx = ease(qvx, sin(qh) * qair + wx, rate, dt)
-	qvz = ease(qvz, 0.0 - cos(qh) * qair + wz, rate, dt)
+	// heading: a coordinated turn, or round and round in a spin
+	if abs_(qspin) > 0.05 {
+		qh = qh + qspin * 2.0 * dt
+	} else {
+		qh = qh + 9.81 * sin(qbank) / c / clampf(qair, 4.0, 20.0) * dt
+	}
+	// the wind eases near the ground
+	wf := 0.55 + 0.45 * (1.0 - exp(0.0 - agl / 25.0))
+	qvx = ease(qvx, sin(qh) * qair + wx * wf, rate, dt)
+	qvz = ease(qvz, 0.0 - cos(qh) * qair + wz * wf, rate, dt)
 	qx = qx + qvx * dt
 	qy = qy + qvy * dt
 	qz = qz + qvz * dt
@@ -245,6 +390,11 @@ export func man_open() (v) { v = qopen }
 export func man_vx() (v) { v = qvx }
 export func man_vy() (v) { v = qvy }
 export func man_vz() (v) { v = qvz }
+export func man_air() (v) { v = qair }
+export func man_pitch() (v) { v = qpitch }
+export func man_lift() (v) { v = qlift }
+export func man_stall() (v) { v = qstall }
+export func man_spin() (v) { v = qspin }
 export func man_impact() (v) { v = impact }
 export func man_damage() (v) { v = hurtv }
 

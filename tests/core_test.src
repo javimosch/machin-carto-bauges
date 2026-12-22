@@ -111,7 +111,8 @@ func main() {
 	}
 	dx := man_x() - x0
 	dz := man_z() - z0
-	bad = bad + near("trim speed", sqrt(dx * dx + dz * dz) / 10.0, 10.5, 0.3)
+	bad = bad + near("trim speed", sqrt(dx * dx + dz * dz) / 10.0, 10.8, 0.35)
+	bad = bad + near("trim sink over 10 s", y0 - man_y(), 10.6, 3.0)
 	println("     sink over 10 s: " + str(y0 - man_y()) + " m")
 	if !field(0.0, 0.0) { println("FAIL no field")  bad = bad + 1 }
 
@@ -120,6 +121,38 @@ func main() {
 	ok := field(0.0, 0.0)
 	bad = bad + near("flared landing", float(land(3.0)), 1.0, 0.0)
 	bad = bad + near("no flare", float(land(0.0)), 2.0, 0.0)
+
+	// the wing's polar and its bad habits, in still air with no thermals
+	air_start(0.0, 0.0)
+	ntherm = 0
+	fly(0.0, 0.0, 1.0, 15)
+	bad = bad + near("full bar speed", man_air(), 15.3, 0.7)
+	bad = bad + near("full bar sink", 0.0 - man_vy(), 2.6, 0.6)
+	fly(0.3, 0.3, 0.0, 15)
+	bad = bad + near("min sink speed", man_air(), 9.9, 0.5)
+	bad = bad + near("min sink", 0.0 - man_vy(), 1.0, 0.4)
+	fly(1.0, 0.0, 0.0, 8)
+	if abs_(man_bank()) < 0.55 { println("FAIL one brake should bank him: " + str(man_bank()))  bad = bad + 1 } else { println("ok   one brake banks: " + str(man_bank())) }
+	if man_vy() > 0.0 - 1.6 { println("FAIL a turn should sink faster: " + str(man_vy()))  bad = bad + 1 } else { println("ok   turn sink: " + str(man_vy())) }
+	if abs_(man_spin()) > 0.1 { println("FAIL a turn from trim should not spin: " + str(man_spin()))  bad = bad + 1 } else { println("ok   no spin from trim") }
+	fly(1.0, 1.0, 0.0, 6)
+	if man_stall() < 0.5 { println("FAIL held full brakes should stall: " + str(man_stall()))  bad = bad + 1 } else { println("ok   stall builds: " + str(man_stall())) }
+	if man_vy() > 0.0 - 4.5 { println("FAIL stalled sink: " + str(man_vy()))  bad = bad + 1 } else { println("ok   stalled sink: " + str(man_vy())) }
+	i = 0
+	while i < 240 {
+		r = wing_step(1.0 / 60.0, 0.0, 0.0, 0.0)
+		i = i + 1
+	}
+	bad = bad + near("stall recovery speed", man_air(), 10.3, 1.0)
+	if man_stall() > 0.1 { println("FAIL stall should recover hands up: " + str(man_stall()))  bad = bad + 1 } else { println("ok   stall recovers") }
+	fly(0.55, 0.55, 0.0, 3)
+	i = 0
+	while i < 240 {
+		r = wing_step(1.0 / 60.0, 1.0, 0.0, 0.0)
+		i = i + 1
+	}
+	if abs_(man_spin()) < 0.7 { println("FAIL one deep brake while slow should spin: " + str(man_spin()))  bad = bad + 1 } else { println("ok   spin: " + str(man_spin())) }
+	if man_vy() > 0.0 - 5.0 { println("FAIL spin sink: " + str(man_vy()))  bad = bad + 1 } else { println("ok   spin sink: " + str(man_vy())) }
 
 	// hands off, the plane flies straight
 	air_start(0.0, 0.0)
@@ -174,4 +207,24 @@ func land(at) (code) {
 		i = i + 1
 	}
 	println("     arrival: down " + str(0.0 - qvy) + " along " + str(sqrt(qvx * qvx + qvz * qvz)) + " slope " + str(slope_at(qx, qz)))
+}
+
+// Fly the wing open and trimmed above the field, holding the given controls.
+func fly(left, right, bar, secs) {
+	jump()
+	qx = fieldx
+	qz = fieldz
+	qy = ground(fieldx, fieldz) + 900.0
+	qvx = 10.8
+	qvy = 0.0 - 1.0
+	qvz = 0.0
+	qh = 1.5707963
+	qopen = 1.0
+	qpitch = 0.0
+	i := 0
+	r := 0
+	while i < secs * 60 {
+		r = wing_step(1.0 / 60.0, left, right, bar)
+		i = i + 1
+	}
 }

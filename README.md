@@ -49,13 +49,18 @@ sun: a warm band at dusk and dawn, the sun's disc, then stars and a moon. Trees,
 Web Audio oscillators, filters, a hall reverb and a random pick of notes, so no recording is involved and no two plays are alike. `T` moves to the
 next one with a crossfade; `M` silences it with the variometer. It starts when he stands, stops when he is no longer on his feet.
 
-Land on your feet by flaring near 3 m, into the wind, on ground that is not too steep. Held for more than
-3 s, full brakes stall the wing. A hard arrival hands the jumper to a ragdoll: on a slope he tumbles, and
+Land on your feet by flaring near 2–3 m, into the wind, on ground that is not too steep — flaring
+too early balloons, then stalls and drops in. Held deep, the brakes mush and then stall the wing
+(hands up to recover, in a dive); one brake pulled deep while slow spins it, and a deep turn held
+tightens into a spiral. A hard arrival hands the jumper to a ragdoll: on a slope he tumbles, and
 he gets up only once still and if he has enough health left.
 
 - Flight (plane, freefall, wing, thermals over sunny slopes, wind on the ridges) is machin: `src/flight.src`.
-  It is a game model, tuned by feel around real figures (52 m/s falling flat, 38 km/h wing trim, about 8:1 glide), not a
-  flight simulator.
+  The wing flies a polar (min sink about 1.0 m/s at 36 km/h with a touch of brake, trim 39 km/h at
+  about 10:1, full bar 55 km/h sinking 2.6 m/s) with energy trades (flare and surge), pendulum pitch,
+  stall, spin and spiral, thermals that lean downwind and sink at their edges, lee-side rotor sink,
+  turbulence in lift, and wind easing near the ground. Still a game model tuned around real figures
+  (52 m/s falling flat), not a flight simulator.
 - The body is [elan](https://github.com/javimosch/elan) poses (`game/poses/`) on a mesh modelled with forma and
   rigged with ossature (`tools/assets.sh`), and, when it hits, the **vacille** ragdoll on Jolt compiled to wasm
   (`game/pilot/`, `build-pilot.sh`).

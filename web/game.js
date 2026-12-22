@@ -167,7 +167,7 @@ void main() {
         const pull = (v, want) => v + Math.max(-dt * 3, Math.min(dt * 2.5, want - v));
         brakeL = pull(brakeL, Math.max(left(), down())); brakeR = pull(brakeR, Math.max(right(), down()));
         const code = Number(C.wing_step(dt, brakeL, brakeR, up()));
-        const swing = Math.max(-0.5, Math.min(0.5, (10.5 - Math.hypot(C.man_vx(), C.man_vz())) * 0.04));
+        const swing = Math.max(-0.5, Math.min(0.5, -(C.man_pitch ? C.man_pitch() : 0) * 0.9));   // pendulum pitch from the flight model
         if (P) P.pl_fly(2, C.man_x(), C.man_y(), C.man_z(), Math.PI - C.man_heading(), swing, C.man_bank(), brakeL, brakeR, 0, C.man_open(), dt);
         if (code) arrive(code);
       } else {
@@ -219,6 +219,87 @@ void main() {
     const r = [s[0] * c, -k, s[2] * c], u = [s[0] * k, c, s[2] * k];
     return [...f, 0, ...u, 0, ...r, 0, x, y, z, 1];
   }
+  // No pilot.wasm (public clone / preview): a procedural pilot and wing, so the
+  // flight model can still be judged visually. The wing geometry mirrors
+  // Pilot::wing() in game/pilot/pilot.cpp; vacille replaces all of this when built.
+  function drawFallback() {
+    const at = who(), h = at.h;
+    const f = [Math.sin(h), 0, -Math.cos(h)], right = [Math.cos(h), 0, Math.sin(h)], up = [0, 1, 0];
+    const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const norm = a => { const l = Math.hypot(...a) || 1; return a.map(v => v / l); };
+    const tris = [], segs = [];
+    const vert = (p, n, c) => tris.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2]);
+    const quad = (a, b, c, d, col) => { const n = norm(cross(sub(b, a), sub(c, a))); for (const p of [a, b, c, b, d, c]) vert(p, n, col); };
+    const limb = (a, b, r, col) => {                       // a box from a to b
+      const d = norm(sub(b, a)), p = norm(cross(d, Math.abs(d[1]) > 0.9 ? f : up)), q = cross(d, p);
+      const corner = (base, s1, s2) => add(add(base, p, s1 * r), q, s2 * r);
+      const A = [corner(a, 1, 1), corner(a, 1, -1), corner(a, -1, -1), corner(a, -1, 1)];
+      const B = [corner(b, 1, 1), corner(b, 1, -1), corner(b, -1, -1), corner(b, -1, 1)];
+      for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; quad(A[i], B[i], B[j], A[j], col); }
+      quad(A[3], A[2], A[1], A[0], col); quad(B[0], B[1], B[2], B[3], col);
+    };
+    const suit = [0.08, 0.16, 0.42], harness = [0.05, 0.05, 0.07], helmet = [0.92, 0.92, 0.95], skin = [0.76, 0.55, 0.40];
+    const swing = phase === 'wing' ? Math.max(-0.5, Math.min(0.5, -(C.man_pitch ? C.man_pitch() : 0) * 0.9)) : 0;
+    const bodyUp = phase === 'fall' ? f : norm(add(up, f, Math.sin(swing)));
+    const pelvis = [at.x, at.y, at.z], chest = add(pelvis, bodyUp, 0.42), neck = add(pelvis, bodyUp, 0.62);
+    limb(add(pelvis, bodyUp, -0.12), chest, 0.17, harness);            // harness / seat
+    limb(chest, neck, 0.15, suit);
+    limb(neck, add(neck, bodyUp, 0.24), 0.115, helmet);                // helmeted head
+    const hands = {};
+    for (const side of [-1, 1]) {
+      const shoulder = add(chest, right, side * 0.21);
+      const brake = side < 0 ? brakeL : brakeR;
+      const hand = phase === 'wing' ? add(add(add(chest, right, side * 0.30), up, 0.34 - brake * 0.52), f, 0.05)
+        : phase === 'fall' ? add(add(shoulder, right, side * 0.52), f, 0.10)
+        : add(add(shoulder, right, side * 0.10), up, -0.55);
+      hands[side] = hand;
+      limb(shoulder, hand, 0.055, suit); limb(hand, add(hand, bodyUp, 0.07), 0.045, skin);
+      const hip = add(pelvis, right, side * 0.11);
+      const knee = phase === 'wing' ? add(add(hip, f, 0.42), up, -0.16)
+        : phase === 'fall' ? add(add(hip, f, -0.42), right, side * 0.16)
+        : add(hip, up, -0.45);
+      const foot = phase === 'wing' ? add(add(knee, f, -0.10), up, -0.46)
+        : phase === 'fall' ? add(add(knee, f, -0.42), up, 0.08)
+        : add(knee, up, -0.48);
+      limb(hip, knee, 0.085, suit); limb(knee, foot, 0.065, suit);
+    }
+    if (phase === 'wing' && C.man_open() > 0.02) {
+      const bank = C.man_bank(), open = C.man_open();
+      const rightB = [right[0] * Math.cos(bank), -Math.sin(bank), right[2] * Math.cos(bank)];
+      const upB = norm(add(up, right, Math.sin(bank)));
+      const wingChest = [at.x, at.y + 0.35, at.z], N = 24, R = 6.6, spread = 0.15 + 0.85 * open;
+      const atCell = (i, k) => {
+        const u = i / N * 2 - 1, a = u * 0.92 * spread, chord = 2.5 * (1 - 0.55 * u * u);
+        let c = add(add(wingChest, rightB, Math.sin(a) * R), upB, Math.cos(a) * R * (0.55 + 0.45 * open));
+        const fwd = k === 0 ? 0.45 : k === 1 ? 0.12 : -0.55;
+        let lift = k === 1 ? 0.28 : 0;
+        if (k === 2) lift -= (u > 0 ? brakeR : brakeL) * Math.max(0, Math.abs(u) - 0.15) * 0.8;
+        return add(add(c, f, fwd * chord), upB, lift);
+      };
+      const cols = [[0.90, 0.10, 0.05], [0.96, 0.62, 0.02], [0.95, 0.95, 0.97]];
+      for (let i = 0; i < N; i++) {
+        const col = (i < 3 || i >= N - 3) ? cols[2] : cols[(i / 2 | 0) % 2];
+        for (let k = 0; k < 2; k++) quad(atCell(i, k), atCell(i + 1, k), atCell(i, k + 1), atCell(i + 1, k + 1), col);
+      }
+      for (let i = 1; i < N; i += 2) {
+        const hand = hands[i < N / 2 ? -1 : 1];
+        segs.push(...hand, ...atCell(i, 0), ...hand, ...atCell(i, 2));
+      }
+    }
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    gl.uniformMatrix4fv(uni.model, false, identity);
+    gl.bindVertexArray(bodyBuf.v); gl.bindBuffer(gl.ARRAY_BUFFER, bodyBuf.b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tris), gl.DYNAMIC_DRAW);
+    gl.drawArrays(gl.TRIANGLES, 0, tris.length / 9);
+    if (segs.length) {
+      const data = new Float32Array(segs.length / 3 * 9);
+      for (let i = 0; i < segs.length / 3; i++) data.set([segs[i * 3], segs[i * 3 + 1], segs[i * 3 + 2], 0, 1, 0, 0.02, 0.02, 0.02], i * 9);
+      gl.bindVertexArray(lineBuf.v); gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf.b);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); gl.drawArrays(gl.LINES, 0, segs.length / 3);
+    }
+  }
   function draw(matrix) {
     gl.useProgram(prog); gl.disable(gl.CULL_FACE);
     gl.uniformMatrix4fv(uni.m, false, matrix);
@@ -247,9 +328,8 @@ void main() {
         gl.bindVertexArray(lineBuf.v); gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf.b);
         gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); gl.drawArrays(gl.LINES, 0, segments * 2);
       }
-    } else if (phase !== 'plane') {                  // no body to show: a bright marker stands for him
-      const at = who();
-      one(beacon, [0.35, 0, 0, 0, 0, 0.012, 0, 0, 0, 0, 0.35, 0, at.x, at.y - 0.7, at.z, 1]);
+    } else if (phase !== 'plane') {                  // no vacille body: procedural pilot + wing
+      drawFallback();
     }
     gl.enable(gl.CULL_FACE); gl.useProgram(window.terrainProgram);
   }
@@ -257,7 +337,7 @@ void main() {
   const TIPS = {
     plane: '← → virer · ↑ ↓ monter, descendre · <b>J</b> sauter',
     fall: '← → virer · ↑ filer (tracking) · ↓ tête en bas · <b>Espace</b> ouvrir',
-    wing: '← → freins (virer) · ↓ les deux freins : ralentir, <b>arrondir à 2 m du sol, face au vent</b> · ↑ accélérateur',
+    wing: '← → freins (virer) · ↓ les deux freins : ralentir, <b>arrondir à 2 m du sol, face au vent</b> · ↑ accélérateur · freins profonds tenus = décrochage, un frein profond lent = vrille',
     land: 'à pied : ↑ marcher, ← → tourner, Maj courir · <b>C</b> méditer · <b>V</b> vue subjective · <b>T</b> musique',
     crash: 'Entrée : rejouer',
   };
@@ -274,10 +354,14 @@ void main() {
     const agl = Math.max(0, b.y - C.ground(b.x, b.z) - (phase === 'plane' ? 0 : 0.95));
     const dist = Math.hypot(target.x - b.x, target.z - b.z), bearing = Math.atan2(target.x - b.x, -(target.z - b.z)) - b.h;
     const flying = phase === 'fall' || phase === 'wing';
-    const speed = flying ? Math.hypot(C.man_vx(), C.man_vy(), C.man_vz()) * 3.6 : phase === 'plane' ? 180 : 0;
+    const ground = Math.hypot(C.man_vx(), C.man_vz()) * 3.6;
+    const speed = phase === 'wing' && C.man_air ? C.man_air() * 3.6 : flying ? Math.hypot(C.man_vx(), C.man_vy(), C.man_vz()) * 3.6 : phase === 'plane' ? 180 : 0;
     const vario = flying ? C.man_vy() : 0;
     const names = ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'];
-    const warn = phase === 'fall' && agl < 450 ? '<em>OUVREZ !</em>' : phase === 'wing' && agl < 12 && vario < -0.5 ? '<em>ARRONDISSEZ</em>' : '';
+    const warn = phase === 'fall' && agl < 450 ? '<em>OUVREZ !</em>'
+      : phase === 'wing' && C.man_spin && Math.abs(C.man_spin()) > 0.45 ? '<em>VRILLE — MAINS HAUTES</em>'
+      : phase === 'wing' && C.man_stall && C.man_stall() > 0.45 ? '<em>DÉCROCHAGE — MAINS HAUTES</em>'
+      : phase === 'wing' && agl < 12 && vario < -0.5 ? '<em>ARRONDISSEZ</em>' : '';
     $('#gauges').innerHTML = `<span><b>${Math.round(agl)}</b> m sol</span><span><b>${Math.round(speed)}</b> km/h</span>` +
       `<span><b>${vario > 0 ? '+' : ''}${vario.toFixed(1).replace('.', ',')}</b> m/s</span>` +
       `<span><i style="transform:rotate(${bearing}rad)">▲</i> <b>${dist < 1000 ? Math.round(dist) + ' m' : (dist / 1000).toFixed(1).replace('.', ',') + ' km'}</b> ${target.name}</span>` +
